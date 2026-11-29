@@ -1377,6 +1377,13 @@ void RdUpNext::playPrevious()
     // a fresh open of that episode: the queue is Cone's again, and the episode left comes back
     // as its autoplay item
     setCard(false, CardNext);
+    // the show detected for the episode left is dropped first: until the player switches, the
+    // queue signals would queue that episode's next one, and the player would open it instead
+    // of the episode before (the old input stops slowly, the new one only waits as its next media)
+    ++m_generation;
+    m_showKnown = false;
+    m_show = rdepisode::Show();
+    m_nextIndex = -1;
     m_playlist->clear();
     m_playlist->append(QVector<Media>{ media }, true);
 }
