@@ -20,6 +20,7 @@ import QtQuick
 
 import VLC.Widgets as Widgets
 import VLC.Style
+import VLC.Player
 import VLC.Playlist
 import VLC.Util
 
@@ -28,8 +29,14 @@ Widgets.IconToolButton {
 
     text: VLCIcons.previous
     rdIcon: "previous"
-    enabled: MainPlaylistController.hasPrev
-    onClicked: MainPlaylistController.prev()
+    // Cone: in a show, the episode before (RdUpNext) when the queue holds nothing before it
+    enabled: MainPlaylistController.hasPrev || RdUpNext.hasPrevious
+    onClicked: {
+        if (MainPlaylistController.hasPrev)
+            MainPlaylistController.prev()
+        else
+            RdUpNext.playPrevious()
+    }
     description: qsTr("Previous")
 
     AccessibleCompat.id: "previousButton"

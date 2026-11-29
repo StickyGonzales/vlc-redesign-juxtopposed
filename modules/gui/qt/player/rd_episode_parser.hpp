@@ -119,6 +119,9 @@ struct Show
     // last of a season
     int next() const;
     bool nextIsNewSeason() const;
+    // index of the episode before, -1 on the first one: skips copies of the current file's
+    // episodes, and goes back to the previous season's last episode from a season's first
+    int previous() const;
 };
 
 // blocking file-system scan (worker thread): the folder of `filePath` and, when it is a season

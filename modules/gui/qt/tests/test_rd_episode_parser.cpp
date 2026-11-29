@@ -110,6 +110,12 @@ QString nextCode(const Show& show)
     return n < 0 ? QString() : code(show.episodes.at(n));
 }
 
+QString previousCode(const Show& show)
+{
+    const int n = show.previous();
+    return n < 0 ? QString() : code(show.episodes.at(n));
+}
+
 QString nextName(const Show& show)
 {
     const int n = show.next();
@@ -362,6 +368,9 @@ void testShows()
         checkEqual(show.name, "The Wand", "show name from the root, not the season folder");
         checkEqual(int(show.episodes.size()), 9, "The Wand episode count");
         checkEqual(nextCode(show), "S01E05", "next of E04");
+        checkEqual(previousCode(show), "S01E03", "previous of E04");
+        const Show first = detect(tree.path("The Wand/Season 1/The.Wand.S01E01.1080p.mkv"));
+        checkEqual(first.previous(), -1, "the first episode has no previous");
         check(!show.nextIsNewSeason(), "E05 is the same season");
         checkEqual(show.minDurationSec, 120, "strong minimum length");
         checkEqual(QFileInfo(show.root).fileName(), "The Wand", "root folder");
@@ -385,6 +394,9 @@ void testShows()
 
         const Show last = detect(tree.path("The Wand/S02/The.Wand.S02E03.mkv"));
         checkEqual(last.next(), -1, "112: the last episode has no next");
+        checkEqual(previousCode(last), "S02E02", "previous of the last episode");
+        const Show seasonStart = detect(tree.path("The Wand/S02/The.Wand.S02E01.mkv"));
+        checkEqual(previousCode(seasonStart), "S01E15", "previous of a season's first is the last season's last");
         check(!last.nextIsNewSeason(), "no new season after the last");
 
         notShow(tree, "The Wand/Extras/Making of.mkv", "108: Extras/Making of.mkv");
@@ -530,6 +542,8 @@ void testShows()
         checkEqual(nextCode(show), "S01E03", "113: next = last + 1");
         check(show.current >= 0 && code(show.episodes.at(show.current)) == QLatin1String("S01E01-E02"),
               "113: current code is the range");
+        const Show after = detect(tree.path("The Wand/The.Wand.S01E03.mkv"));
+        checkEqual(previousCode(after), "S01E01-E02", "113: previous of E03 is the range file");
     }
     {
         // 114: unfinished download skipped
