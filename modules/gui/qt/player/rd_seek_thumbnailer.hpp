@@ -47,7 +47,10 @@ struct vlc_preparser_req;
  * position replaces any position still waiting; a running request that no longer matches the
  * pointer is cancelled once it has run for a while (stale). Frames are scaled to the card's
  * pixel size on the thumbnailer thread and kept in a small LRU cache keyed by time bucket, so
- * going back over the bar shows them at once. stop() (pointer gone) cancels everything; the
+ * going back over the bar shows them at once. While no position waits, frames at evenly spaced
+ * positions are made in the background (nearest to the pointer first), and a position whose own
+ * frame is not ready yet shows the nearest frame made, so the card follows a moving pointer
+ * instead of showing the frame of a position it left. stop() (pointer gone) cancels everything; the
  * thumbnailer itself is created on the first request, so nothing runs before the first hover.
  *
  * Fast seeks land on the keyframe before the position. When a media's keyframes are too sparse
@@ -125,11 +128,15 @@ private:
     void resetPrecise();
     bool fastSeekMisses(vlc_tick_t time, vlc_tick_t date);
     void setSource(qint64 bucket);
+    qint64 lastBucket() const;
+    qint64 gridStep() const;
+    void showNearest(qint64 bucket);
+    qint64 nextGridBucket() const;
     void startNext();
     void armTimer(int ms);
     void cancelInflight();
     void onRequestEnded(vlc_preparser_req* req, qint64 bucket, int generation, vlc_tick_t time,
-                        Kind kind, const Result& result);
+                        Kind kind, bool grid, const Result& result);
 
     static void onThumbnailEnded(vlc_preparser_req* req, int status, picture_t* picture, void* data);
 
@@ -173,11 +180,18 @@ private:
 
     // the position under the pointer, as a time bucket (-1: none waiting)
     qint64 m_wanted = -1;
+    // background frames (see kGridSteps): made while the pointer is on the bar, nearest to its
+    // last bucket first; each background position is asked for once per media and frame size
+    bool m_gridActive = false;
+    qint64 m_pointerBucket = 0;
+    QSet<qint64> m_gridTried;
 
     // the single request in flight
     vlc_preparser_req* m_inflight = nullptr;
     qint64 m_inflightBucket = -1;
     Kind m_inflightKind = Kind::Fast;
+    // the request in flight makes a background frame
+    bool m_inflightGrid = false;
     bool m_inflightCancelled = false;
     QElapsedTimer m_inflightAge;
 

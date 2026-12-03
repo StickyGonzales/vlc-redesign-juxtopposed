@@ -110,6 +110,9 @@ class RdUpNext : public QObject
     // the autoplay item waiting in the queue (its row's "Autoplay" label, the library's "Up
     // next" tag), empty when none
     Q_PROPERTY(QUrl queuedUrl READ queuedUrl NOTIFY queuedChanged FINAL)
+    // the show has an episode before the one playing and the queue is Cone's: Previous goes to it
+    // when the queue holds nothing before the episode (a fresh session)
+    Q_PROPERTY(bool hasPrevious READ hasPrevious NOTIFY stateChanged FINAL)
 
     // the Up Next card: shown, its kind (0 next, 1 still watching) and the countdown
     Q_PROPERTY(bool cardVisible READ cardVisible NOTIFY cardChanged FINAL)
@@ -164,6 +167,7 @@ public:
     int nextSeason() const;
     QUrl nextThumbnail() const { return m_thumbnail; }
     QUrl queuedUrl() const { return m_queuedUrl; }
+    bool hasPrevious() const;
     bool cardVisible() const { return m_cardVisible; }
     int cardMode() const { return m_cardMode; }
     int secondsLeft() const { return m_secondsLeft; }
@@ -187,6 +191,9 @@ public:
     // the card's "Turn off autoplay": the setting becomes "Show Up Next, I'll click" (the countdown
     // goes, the card stays and waits)
     Q_INVOKABLE void turnOffAutoplay();
+    // the Previous buttons when the queue holds nothing before the episode: the episode before
+    // starts from its beginning as a fresh open (the one left is queued again as the next)
+    Q_INVOKABLE void playPrevious();
     // the sidebar toggle: the remembered answer for the show playing
     Q_INVOKABLE void setShowEnabled(bool enabled);
     // Settings > Playback > Episodes > Remembered shows

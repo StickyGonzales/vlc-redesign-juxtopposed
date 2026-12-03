@@ -335,7 +335,13 @@ Item {
                         iconSize: VLCStyle.dp(42.857)
                         iconName: "previous"
                         description: qsTr("Previous")
-                        onClicked: MainPlaylistController.prev()
+                        onClicked: {
+                            // Cone: the episode before when the queue holds nothing before (RdUpNext)
+                            if (MainPlaylistController.hasPrev)
+                                MainPlaylistController.prev()
+                            else
+                                RdUpNext.playPrevious()
+                        }
                     }
 
                     OverlayButton {

@@ -1340,6 +1340,54 @@ void RdUpNext::setCounting(bool counting)
 
 // ------------------------------------------------------------------------------- actions
 
+bool RdUpNext::hasPrevious() const
+{
+    // the same conditions as the next episode: a show Up Next acts on, nothing blocking it
+    return showActive() && longEnough() && showEnabled() && m_blockedReason.isEmpty()
+        && m_show.previous() >= 0;
+}
+
+void RdUpNext::playPrevious()
+{
+    // with something before the episode in the queue, Previous is the queue's (MainPlaylistController)
+    if (!hasPrevious() || switchGuarded() || m_playlist->hasPrev())
+        return;
+    const rdepisode::Episode& previous = m_show.episodes.at(m_show.previous());
+    const QString mrl = episodeMrl(previous.path);
+    if (mrl.isEmpty())
+        return;
+    // the languages picked carry over like for the next episode; it starts from its beginning
+    // (an episode watched to its end would resume at its last frame)
+    QStringList options;
+    for (const QString& option : itemOptions(false))
+        if (!option.startsWith(QStringLiteral(":restore-playback-pos=")))
+            options << option;
+    if (var_InheritInteger(m_intf, "restore-playback-pos") != 0)
+        options << QStringLiteral(":restore-playback-pos=0");
+    Media media;
+    try
+    {
+        media = Media(mrl, previous.fileName, options);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return;
+    }
+    msg_Dbg(m_intf, "up next: Previous, opening the episode before");
+    // a fresh open of that episode: the queue is Cone's again, and the episode left comes back
+    // as its autoplay item
+    setCard(false, CardNext);
+    // the show detected for the episode left is dropped first: until the player switches, the
+    // queue signals would queue that episode's next one, and the player would open it instead
+    // of the episode before (the old input stops slowly, the new one only waits as its next media)
+    ++m_generation;
+    m_showKnown = false;
+    m_show = rdepisode::Show();
+    m_nextIndex = -1;
+    m_playlist->clear();
+    m_playlist->append(QVector<Media>{ media }, true);
+}
+
 void RdUpNext::playNow()
 {
     // a weak name pattern has no autoplay item until the user asks for the next episode

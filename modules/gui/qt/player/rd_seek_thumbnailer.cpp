@@ -53,8 +53,15 @@ constexpr int kThrottleMs = 150;
 // long enough for a keyframe seek and decode of a large file to finish, so a pointer that
 // keeps moving still gets frames instead of cancelling every request
 constexpr int kStaleMs = 800;
-// frames kept per media (about 250 KB each at 125 % scaling)
-constexpr int kCacheSize = 24;
+// while the pointer stays on the bar and no position waits, frames at this many evenly spaced
+// positions are made in the background, nearest to the pointer first: moving over the bar then
+// shows the nearest of them at once instead of the frame of a position left behind
+constexpr int kGridSteps = 40;
+// a background frame in flight gives way to a position under the pointer after this long (ms)
+constexpr int kGridStaleMs = 300;
+// frames kept per media (about 250 KB each at 125 % scaling): the background ones and the
+// latest hovered ones
+constexpr int kCacheSize = kGridSteps + 24;
 // the bar is split into this many time buckets at most, each at least kMinBucket long
 constexpr int kMaxBuckets = 300;
 constexpr vlc_tick_t kMinBucket = VLC_TICK_FROM_SEC(1);
@@ -134,6 +141,8 @@ struct Job
     // the media time asked for and what the request is for
     vlc_tick_t time;
     RdSeekThumbnailer::Kind kind;
+    // a background frame (see kGridSteps), not a position under the pointer
+    bool grid;
 };
 
 // the image mirrored along `orientation`: QImage::flipped() from Qt 6.9 (mirrored() is deprecated
@@ -260,6 +269,26 @@ struct RdSeekThumbnailer::Cache
         });
     }
 
+    // the cached bucket nearest to `bucket`, at most `maxDistance` away; -1 when none is
+    qint64 nearest(int generation, qint64 bucket, qint64 maxDistance)
+    {
+        QMutexLocker locker(&lock);
+        qint64 best = -1;
+        qint64 bestDistance = maxDistance + 1;
+        for (const auto& frame : frames)
+        {
+            if (frame.first.first != generation)
+                continue;
+            const qint64 distance = std::llabs(frame.first.second - bucket);
+            if (distance < bestDistance)
+            {
+                best = frame.first.second;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
     void insert(int generation, qint64 bucket, const QImage& image)
     {
         QMutexLocker locker(&lock);
@@ -346,6 +375,7 @@ void RdSeekThumbnailer::setFrameSize(const QSize& size)
     // frames of the old size are not shown again
     ++m_generation;
     m_cache->clear();
+    m_gridTried.clear();
     setSource(-1);
     emit frameSizeChanged();
 }
@@ -416,6 +446,7 @@ void RdSeekThumbnailer::resetMedia()
     resetPrecise();
     ++m_generation;
     m_cache->clear();
+    m_gridTried.clear();
 }
 
 void RdSeekThumbnailer::setSource(qint64 bucket)
@@ -440,29 +471,81 @@ void RdSeekThumbnailer::request(double position)
         return;
 
     position = std::clamp(position, 0.0, 1.0);
-    const qint64 lastBucket = (m_length - 1) / m_bucketLength;
-    const qint64 bucket = std::min<qint64>(lastBucket, qint64(position * m_length) / m_bucketLength);
+    const qint64 bucket = std::min<qint64>(lastBucket(), qint64(position * m_length) / m_bucketLength);
+    m_pointerBucket = bucket;
+    m_gridActive = true;
 
     if (m_cache->contains(m_generation, bucket))
     {
         m_wanted = -1;
         setSource(bucket);
+        startNext();
         return;
     }
 
     if (m_tooFar.contains(bucket))
     {
-        // too far from a keyframe to decode in time: the card shows the time only
+        // too far from a keyframe to decode in time: the nearest frame made, or the time only
         m_wanted = -1;
-        setSource(-1);
+        showNearest(bucket);
+        startNext();
         return;
     }
 
     if (bucket == m_wanted)
         return;
     m_wanted = bucket;
+    // until its own frame is ready, the card shows the nearest one made instead of the frame of
+    // the position the pointer left
+    showNearest(bucket);
 
     startNext();
+}
+
+qint64 RdSeekThumbnailer::lastBucket() const
+{
+    return (m_length - 1) / m_bucketLength;
+}
+
+// the buckets between two background positions (at least 1)
+qint64 RdSeekThumbnailer::gridStep() const
+{
+    // rounded up: at most kGridSteps background positions, so they all fit the cache
+    return std::max<qint64>(1, (lastBucket() + kGridSteps) / kGridSteps);
+}
+
+void RdSeekThumbnailer::showNearest(qint64 bucket)
+{
+    // a frame further away than two background steps says little about the position; with
+    // none that near (the first moments of a hover) the frame shown stays, no empty flash
+    const qint64 nearest = m_cache->nearest(m_generation, bucket, 2 * gridStep());
+    if (nearest >= 0)
+        setSource(nearest);
+}
+
+// the background position to make next, nearest to the pointer first; -1 when none is left
+qint64 RdSeekThumbnailer::nextGridBucket() const
+{
+    // precise seeks are too slow to make frames nobody asked for
+    if (!m_gridActive || m_precise || m_length <= 0 || m_bucketLength <= 0)
+        return -1;
+    const qint64 step = gridStep();
+    const qint64 count = (lastBucket() + 1 + step - 1) / step;
+    qint64 best = -1;
+    qint64 bestDistance = 0;
+    for (qint64 i = 0; i < count; ++i)
+    {
+        const qint64 bucket = std::min(lastBucket(), i * step + step / 2);
+        if (m_gridTried.contains(bucket) || m_cache->contains(m_generation, bucket))
+            continue;
+        const qint64 distance = std::llabs(bucket - m_pointerBucket);
+        if (best < 0 || distance < bestDistance)
+        {
+            best = bucket;
+            bestDistance = distance;
+        }
+    }
+    return best;
 }
 
 bool RdSeekThumbnailer::makeItem()
@@ -495,6 +578,7 @@ void RdSeekThumbnailer::switchToPrecise()
     resetPrecise();
     ++m_generation;
     m_cache->clear();
+    m_gridTried.clear();
     setSource(-1);
     // the item is made again with the decoder settings of precise seeks
     m_item = SharedInputItem();
@@ -513,6 +597,7 @@ void RdSeekThumbnailer::resetPrecise()
 void RdSeekThumbnailer::stop()
 {
     m_wanted = -1;
+    m_gridActive = false;
     m_throttle.stop();
     cancelInflight();
     setSource(-1);
@@ -543,26 +628,34 @@ void RdSeekThumbnailer::armTimer(int ms)
 // runs on each new pointer position and on each tick of the single shot timer
 void RdSeekThumbnailer::startNext()
 {
-    if (m_wanted < 0 || !m_item)
+    if (!m_item)
         return;
 
     if (m_inflight)
     {
         // the running request is for a position the pointer has left: once it is stale, cancel
         // it so the wanted position starts sooner; until then, check again when it gets stale
-        // (the pointer may not move any more)
+        // (the pointer may not move any more). A background frame gives way sooner.
         // (a precise request is left to end: it runs up to its position even when cancelled,
         // and its frame is kept)
-        if (!m_inflightCancelled && m_inflightBucket != m_wanted && m_inflightKind != Kind::Precise)
+        if (m_wanted >= 0 && !m_inflightCancelled && m_inflightBucket != m_wanted
+            && m_inflightKind != Kind::Precise)
         {
+            const qint64 staleMs = m_inflightGrid ? kGridStaleMs : kStaleMs;
             const qint64 age = m_inflightAge.elapsed();
-            if (age >= kStaleMs)
+            if (age >= staleMs)
                 cancelInflight();
             else
-                armTimer(int(kStaleMs - age));
+                armTimer(int(staleMs - age));
         }
         return;
     }
+
+    // the position under the pointer first, then the background positions
+    const bool grid = (m_wanted < 0);
+    const qint64 bucket = grid ? nextGridBucket() : m_wanted;
+    if (bucket < 0)
+        return;
 
     if (m_lastStart.isValid() && m_lastStart.elapsed() < kThrottleMs)
     {
@@ -587,7 +680,10 @@ void RdSeekThumbnailer::startNext()
         }
     }
 
-    const qint64 bucket = m_wanted;
+    // a background position is asked for once per media (a frame that fails is not retried)
+    if (grid)
+        m_gridTried.insert(bucket);
+
     // the start of the bar is the first frame (no seek, the card reads 00:00:00 there);
     // otherwise the middle of the bucket, a little before the end for the last one
     vlc_tick_t time = (bucket == 0) ? 0
@@ -619,7 +715,7 @@ void RdSeekThumbnailer::startNext()
 
     static const struct vlc_thumbnailer_cbs cbs = { &RdSeekThumbnailer::onThumbnailEnded };
 
-    Job* job = new Job{ this, m_converter.get(), bucket, m_generation, m_frameSize, time, kind };
+    Job* job = new Job{ this, m_converter.get(), bucket, m_generation, m_frameSize, time, kind, grid };
     vlc_preparser_req* req = vlc_preparser_req_NewThumbnail(m_preparser, m_item.get(), &arg, &cbs, job);
     if (!req)
     {
@@ -638,6 +734,7 @@ void RdSeekThumbnailer::startNext()
     m_inflight = req;
     m_inflightBucket = bucket;
     m_inflightKind = kind;
+    m_inflightGrid = grid;
     m_inflightCancelled = false;
     m_inflightAge.start();
     m_lastStart.start();
@@ -669,7 +766,7 @@ void RdSeekThumbnailer::onThumbnailEnded(vlc_preparser_req* req, int status, pic
 
     RdSeekThumbnailer* self = job.self;
     QMetaObject::invokeMethod(self, [self, req, job, result]() {
-        self->onRequestEnded(req, job.bucket, job.generation, job.time, job.kind, result);
+        self->onRequestEnded(req, job.bucket, job.generation, job.time, job.kind, job.grid, result);
     }, Qt::QueuedConnection);
 }
 
@@ -692,7 +789,7 @@ bool RdSeekThumbnailer::fastSeekMisses(vlc_tick_t time, vlc_tick_t date)
 }
 
 void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, int generation,
-                                       vlc_tick_t time, Kind kind, const Result& result)
+                                       vlc_tick_t time, Kind kind, bool grid, const Result& result)
 {
     const qint64 elapsed = m_inflightAge.elapsed();
     if (req == m_inflight)
@@ -705,6 +802,9 @@ void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, in
     const bool cancelled = (status == -EINTR);
     if (generation != m_generation || cancelled)
     {
+        // a background position cancelled for the pointer's is made again later
+        if (cancelled && generation == m_generation && grid)
+            m_gridTried.remove(bucket);
         startNext();
         return;
     }
@@ -776,7 +876,10 @@ void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, in
         if (bucket == m_wanted)
         {
             m_wanted = -1;
-            setSource(m_cache->contains(generation, bucket) ? bucket : -1);
+            if (m_cache->contains(generation, bucket))
+                setSource(bucket);
+            else
+                showNearest(bucket);
         }
         startNext();
         return;
@@ -800,8 +903,9 @@ void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, in
         // slower than the budget assumed: no frame here, but the media previews fine elsewhere
         m_tooFar.insert(bucket);
     }
-    else
+    else if (!grid)
     {
+        // (a background frame nobody asked for does not turn the previews off)
         m_failures += (status == VLC_ETIMEOUT) ? 2 : 1;
         if (m_failures >= kMaxFailures)
         {
@@ -818,6 +922,11 @@ void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, in
         m_wanted = -1;
         if (!image.isNull())
             setSource(bucket);
+    }
+    else if (m_wanted >= 0 && !image.isNull())
+    {
+        // a frame of another position: it may be nearer to the waiting one than the frame shown
+        showNearest(m_wanted);
     }
 
     startNext();

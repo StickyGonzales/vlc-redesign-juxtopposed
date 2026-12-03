@@ -593,6 +593,22 @@ int Show::next() const
     return -1;
 }
 
+int Show::previous() const
+{
+    if (current < 0 || current >= episodes.size())
+        return -1;
+    const Episode& now = episodes.at(current);
+    for (qsizetype i = current - 1; i >= 0; --i)
+    {
+        const Episode& e = episodes.at(i);
+        // a copy of an episode the current file covers
+        if (e.season == now.season && e.episode >= now.episode && e.episode <= now.lastEpisode)
+            continue;
+        return int(i);
+    }
+    return -1;
+}
+
 bool Show::nextIsNewSeason() const
 {
     const int n = next();
