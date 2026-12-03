@@ -3,7 +3,7 @@
 ## Task owners
 
 Hard rule (CLAUDE.md, 2026-11-01): before starting a task, read this table, the open branches and the open PRs; a task listed here is not started by another session. Claim a new task by adding its row and pushing it to wip/next-test first.
-**Released 2026-11-22:** Cone Player 1.5.1 (full, Latest, v1.5.1 on redesign d9fd8575e1f), Linux beta 7 (linux-v1.5.1-beta7) and the macOS preview (macos-v1.5.1, both chips), pre-releases apart from Windows; texts from redesign/RELEASE_1.5.1_NOTES.md. A second macOS draft (macos-v1.5.1-beta7, made by the linux tag) stays unpublished.
+**Released 2026-12-03:** Cone Player 1.5.2 (full, Latest, v1.5.2 on redesign c09433c3431) and Linux beta 8 (linux-v1.5.2-beta8, pre-release); texts from redesign/RELEASE_1.5.2_NOTES.md. On the PC: both Windows files match SHA256SUMS.txt; the zip starts and quits cleanly. Not checked: the installer upgrade of the installed Cone (the admin prompt was cancelled). macOS: the Apple Silicon job got no GitHub runner (capacity), re-run started; macos-v1.5.2 still to publish as a pre-release. Earlier: 1.5.1 on 2026-11-22 (v1.5.1, d9fd8575e1f).
 **Earlier, 2026-11-16:** Cone Player 1.5.0 (full, Latest, v1.5.0 on redesign 78c103847cb), Linux beta 6 (linux-v1.5.0-beta6) and the macOS preview (macos-v1.5.0, both chips), all pre-releases apart from Windows; texts from redesign/RELEASE_1.5.0_NOTES.md.
 
 
