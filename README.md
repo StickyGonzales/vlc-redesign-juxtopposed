@@ -47,8 +47,6 @@ Get it from the [latest release](https://github.com/StickyGonzales/vlc-redesign-
 
 [Code signing policy](CODE_SIGNING_POLICY.md): free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for; until then the Windows files are unsigned).
 
-[Code signing policy](CODE_SIGNING_POLICY.md): free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org) (applied for; until then the Windows files are unsigned).
-
 ### Linux (beta)
 
 Cone Player for Linux comes from its own [Linux releases](https://github.com/StickyGonzales/vlc-redesign-juxtopposed/releases?q=linux-v&expanded=true); the newest is [1.5.2 beta 8](https://github.com/StickyGonzales/vlc-redesign-juxtopposed/releases/tag/linux-v1.5.2-beta8). It needs 64-bit x86 and glibc 2.35 or newer: Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 or newer. It installs next to VLC and never replaces it: it has its own name, menu entry and settings (`~/.config/Cone`).
