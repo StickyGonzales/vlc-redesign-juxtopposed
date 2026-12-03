@@ -141,6 +141,8 @@ struct Job
     // the media time asked for and what the request is for
     vlc_tick_t time;
     RdSeekThumbnailer::Kind kind;
+    // a background frame (see kGridSteps), not a position under the pointer
+    bool grid;
 };
 
 // the image mirrored along `orientation`: QImage::flipped() from Qt 6.9 (mirrored() is deprecated
@@ -508,13 +510,17 @@ qint64 RdSeekThumbnailer::lastBucket() const
 // the buckets between two background positions (at least 1)
 qint64 RdSeekThumbnailer::gridStep() const
 {
-    return std::max<qint64>(1, (lastBucket() + 1) / kGridSteps);
+    // rounded up: at most kGridSteps background positions, so they all fit the cache
+    return std::max<qint64>(1, (lastBucket() + kGridSteps) / kGridSteps);
 }
 
 void RdSeekThumbnailer::showNearest(qint64 bucket)
 {
-    // a frame further away than one background step says little about the position
-    setSource(m_cache->nearest(m_generation, bucket, gridStep()));
+    // a frame further away than two background steps says little about the position; with
+    // none that near (the first moments of a hover) the frame shown stays, no empty flash
+    const qint64 nearest = m_cache->nearest(m_generation, bucket, 2 * gridStep());
+    if (nearest >= 0)
+        setSource(nearest);
 }
 
 // the background position to make next, nearest to the pointer first; -1 when none is left
@@ -709,7 +715,7 @@ void RdSeekThumbnailer::startNext()
 
     static const struct vlc_thumbnailer_cbs cbs = { &RdSeekThumbnailer::onThumbnailEnded };
 
-    Job* job = new Job{ this, m_converter.get(), bucket, m_generation, m_frameSize, time, kind };
+    Job* job = new Job{ this, m_converter.get(), bucket, m_generation, m_frameSize, time, kind, grid };
     vlc_preparser_req* req = vlc_preparser_req_NewThumbnail(m_preparser, m_item.get(), &arg, &cbs, job);
     if (!req)
     {
@@ -760,7 +766,7 @@ void RdSeekThumbnailer::onThumbnailEnded(vlc_preparser_req* req, int status, pic
 
     RdSeekThumbnailer* self = job.self;
     QMetaObject::invokeMethod(self, [self, req, job, result]() {
-        self->onRequestEnded(req, job.bucket, job.generation, job.time, job.kind, result);
+        self->onRequestEnded(req, job.bucket, job.generation, job.time, job.kind, job.grid, result);
     }, Qt::QueuedConnection);
 }
 
@@ -783,7 +789,7 @@ bool RdSeekThumbnailer::fastSeekMisses(vlc_tick_t time, vlc_tick_t date)
 }
 
 void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, int generation,
-                                       vlc_tick_t time, Kind kind, const Result& result)
+                                       vlc_tick_t time, Kind kind, bool grid, const Result& result)
 {
     const qint64 elapsed = m_inflightAge.elapsed();
     if (req == m_inflight)
@@ -796,6 +802,9 @@ void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, in
     const bool cancelled = (status == -EINTR);
     if (generation != m_generation || cancelled)
     {
+        // a background position cancelled for the pointer's is made again later
+        if (cancelled && generation == m_generation && grid)
+            m_gridTried.remove(bucket);
         startNext();
         return;
     }
@@ -894,8 +903,9 @@ void RdSeekThumbnailer::onRequestEnded(vlc_preparser_req* req, qint64 bucket, in
         // slower than the budget assumed: no frame here, but the media previews fine elsewhere
         m_tooFar.insert(bucket);
     }
-    else
+    else if (!grid)
     {
+        // (a background frame nobody asked for does not turn the previews off)
         m_failures += (status == VLC_ETIMEOUT) ? 2 : 1;
         if (m_failures >= kMaxFailures)
         {

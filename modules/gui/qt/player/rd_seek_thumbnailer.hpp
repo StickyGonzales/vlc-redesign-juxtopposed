@@ -136,7 +136,7 @@ private:
     void armTimer(int ms);
     void cancelInflight();
     void onRequestEnded(vlc_preparser_req* req, qint64 bucket, int generation, vlc_tick_t time,
-                        Kind kind, const Result& result);
+                        Kind kind, bool grid, const Result& result);
 
     static void onThumbnailEnded(vlc_preparser_req* req, int status, picture_t* picture, void* data);
 
