@@ -252,6 +252,10 @@ private:
     void onDetected(int generation, const rdepisode::Show& show);
     // decides everything from the current state: the item in the queue and the card
     void evaluate();
+    void updateEndPause();
+    // the last item paused on its last frame (qt-end-pause): Play there plays on
+    void onEndPauseState();
+    bool nearEnd() const;
     // the current file is an episode Up Next acts on: a show, and not shorter than the show's
     // shortest episode (a short clip is never autoplayed, so it is not asked about either)
     bool longEnough() const;
@@ -337,6 +341,12 @@ private:
     RdEffects* m_effects = nullptr;
     PlayerController* m_player = nullptr;
     vlc::playlist::PlaylistController* m_playlist = nullptr;
+    // play-and-pause as updateEndPause last set it, and a pause it made at the end of the file
+    bool m_endPauseOn = false;
+    bool m_pausedAtEnd = false;
+    // how close to the end a pause counts as the pause at the end (the time the player reports
+    // there is the last frame's, a little before the length)
+    static constexpr qint64 kEndPauseMarginMs = 1000;
 
     // settings
     int m_mode = ModeOff;

@@ -47,7 +47,9 @@ SettingsPage {
     readonly property bool _loop: _option("loop") === true
     readonly property bool _repeat: _option("repeat") === true
     readonly property bool _exit: _option("play-and-exit") === true
-    readonly property bool _pause: _option("play-and-pause") === true
+    // "Pause on the last frame": the last item of the queue (qt-end-pause, Cone's default), or
+    // every item when VLC's own play-and-pause is still on from an older Cone or the command line
+    readonly property bool _pause: _option("qt-end-pause") === true || _option("play-and-pause") === true
     // "When an episode ends" (rd_up_next_mode.hpp): 1 play the next episode, 3 show Up Next and
     // wait for a click, 0 do nothing; as RdUpNext reads it: a bool from an older Cone is 1 / 0, the
     // pre-1.0 "Always" (2, saved back as 1 at the start) and any other value play on
@@ -170,7 +172,7 @@ SettingsPage {
         SettingsRow {
             text: qsTr("When playback finishes")
             description: qsTr("What %1 does when the last item of the list ends: stop, stay paused on the last frame, or quit.").arg(Brand.shortName)
-            keywords: "play-and-exit play-and-pause quit"
+            keywords: "play-and-exit play-and-pause quit end finished last frame home stay"
 
             Widgets.RdDropdown {
                 implicitWidth: VLCStyle.dp(320)
@@ -179,7 +181,8 @@ SettingsPage {
                 currentIndex: root._exit ? 2 : (root._pause ? 1 : 0)
                 Accessible.name: qsTr("When playback finishes")
                 onActivated: (index) => {
-                    RdEffects.setOption("play-and-pause", index === 1)
+                    RdEffects.setOption("qt-end-pause", index === 1)
+                    RdEffects.setOption("play-and-pause", false)
                     RdEffects.setOption("play-and-exit", index === 2)
                 }
             }

@@ -868,7 +868,9 @@ void SystemPalette::makeRdColorSets()
 
         setColor(CS, C::Fg, C::Primary, C::Normal, orange500);
         setColor(CS, C::Fg, C::Positive, C::Normal, "#0F7B0F");  //FIXME
-        setColor(CS, C::Fg, C::Neutral, C::Normal, "#9D5D00");  //FIXME
+        // the bouncing loading pill of the seek bar: the accent's dim shade, so it follows
+        // the accent color like the played part
+        setColor(CS, C::Fg, C::Neutral, C::Normal, rdAccentDim);
         setColor(CS, C::Fg, C::Negative, C::Normal, "#C42B1C");  //FIXME
     }
 

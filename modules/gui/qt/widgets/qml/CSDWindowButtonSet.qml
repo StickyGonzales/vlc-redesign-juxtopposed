@@ -321,10 +321,24 @@ Row {
                     return
                 }
                 const point = mapToItem(null, 0, 0)
-                const rect = Qt.rect(point.x, point.y, width, height)
+                let rect = Qt.rect(point.x, point.y, width, height)
+
+                // redesign: maximized or fullscreen, the close button reaches the corner of the
+                // screen: the pointer pushed into the top right corner closes, like Windows' own
+                // close button (Fitts's law). The button still looks the same, only the place
+                // that answers as the close button grows over the margin at the edge
+                const window = MainCtx.intfMainWindow
+                if (window.visibility === Window.Maximized || window.visibility === Window.FullScreen)
+                    rect = Qt.rect(point.x, 0, Math.max(width, window.width - point.x), point.y + height)
 
                 _ownRect = rect
                 modelData.rect = rect
+            }
+
+            Connections {
+                target: MainCtx.intfMainWindow
+
+                function onVisibilityChanged() { Qt.callLater(updateRect) }
             }
 
             // takes the button's place away, unless another (shown) set has given it since

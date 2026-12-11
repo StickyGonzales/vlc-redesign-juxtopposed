@@ -403,8 +403,30 @@ FocusScope{
                 rdIcon: "close"
                 iconTxt: _useWinIcons ? "" : VLCIcons.window_close
 
+                showHovered: cornerArea.containsMouse
+                externalPressed: cornerArea.pressed
+
                 onClicked: MainCtx.intfMainWindow.close()
                 onHoveredChanged: root.requestLockUnlockAutoHide(hovered)
+            }
+
+            // the margin between the close button and the screen's edge closes too: the pointer
+            // pushed into the top right corner hits it (Fitts's law, like Windows' own close button)
+            MouseArea {
+                id: cornerArea
+
+                visible: root._fullscreenClose
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.left: fullscreenCloseButton.right
+                anchors.right: parent.right
+                anchors.rightMargin: -rightGroup.anchors.rightMargin
+
+                hoverEnabled: true
+                acceptedButtons: Qt.LeftButton
+
+                onClicked: MainCtx.intfMainWindow.close()
+                onContainsMouseChanged: root.requestLockUnlockAutoHide(containsMouse)
             }
         }
     }
