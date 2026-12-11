@@ -488,10 +488,15 @@ private:
     CSDButton *overlappingButton(const QPoint point)
     {
         const auto& buttons = m_buttonmodel->windowCSDButtons();
-        const auto it = std::find_if(buttons.begin(), buttons.end(), [&point](const auto& button)
+        // redesign: maximized or fullscreen there is no top resize, so the buttons reach the
+        // screen's top edge (the close button's place reaches the corner, CSDWindowButtonSet.qml)
+        const bool topResize = !IsZoomed(WinId(m_window))
+                && (m_window->windowState() != Qt::WindowFullScreen);
+        const auto it = std::find_if(buttons.begin(), buttons.end(), [&point, topResize](const auto& button)
         {
             QRect rect = button->rect();
-            rect.setY(rect.y() + 2); // leave a small gap for top resize which is always within the caption area
+            if (topResize)
+                rect.setY(rect.y() + 2); // leave a small gap for top resize which is always within the caption area
             if (rect.contains(point))
                 return true;
             return false;

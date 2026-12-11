@@ -241,6 +241,7 @@ RdUpNext::RdUpNext(qt_intf_t* intf, MainCtx* ctx, RdEffects* effects, QObject* p
             evaluate();
     });
     connect(m_player, &PlayerController::rateChanged, this, &RdUpNext::updateCard);
+    connect(m_player, &PlayerController::playingStateChanged, this, &RdUpNext::onEndPauseState);
     connect(m_player, &PlayerController::playingStateChanged, this, [this]() {
         if (m_player->getPlayingState() == PlayerController::PLAYING_STATE_STOPPED)
         {
@@ -1002,15 +1003,55 @@ void RdUpNext::updateEndPause()
         return;
 
     const bool everyItem = var_InheritBool(m_intf, "play-and-pause");
+    // (--input-repeat repeats the file at its end: the core would pause instead)
     const bool lastItem = var_InheritBool(m_intf, "qt-end-pause")
-            && m_playlist->getMediaStopAction() == PlaylistController::MEDIA_STOPPED_CONTINUE;
+            && m_playlist->getMediaStopAction() == PlaylistController::MEDIA_STOPPED_CONTINUE
+            && var_InheritInteger(m_intf, "input-repeat") <= 0;
 
     vlc_playlist_Lock(playlist);
     const bool last = lastItem && vlc_playlist_Count(playlist) > 0
             && vlc_playlist_GetPlaybackRepeat(playlist) == VLC_PLAYLIST_PLAYBACK_REPEAT_NONE
             && !vlc_playlist_HasNext(playlist);
-    vlc_player_SetPlayAndPause(vlc_playlist_GetPlayer(playlist), everyItem || last);
+    m_endPauseOn = everyItem || last;
+    vlc_player_SetPlayAndPause(vlc_playlist_GetPlayer(playlist), m_endPauseOn);
     vlc_playlist_Unlock(playlist);
+}
+
+bool RdUpNext::nearEnd() const
+{
+    const VLCDuration length = m_player->getLength();
+    const VLCTime time = m_player->getTime();
+    if (!length.valid() || !time.valid() || length.toMilliseconds() <= 0)
+        return false;
+    return length.toMilliseconds() - time.toMilliseconds() <= kEndPauseMarginMs;
+}
+
+// paused on the last frame, the file has nothing more to play: Play (the button, Space, a media
+// key) resumed a player that stays at its end and shows "playing" without moving. Play there
+// starts the next item when one was added since, otherwise the file again from its start
+void RdUpNext::onEndPauseState()
+{
+    switch (m_player->getPlayingState())
+    {
+    case PlayerController::PLAYING_STATE_PAUSED:
+        m_pausedAtEnd = m_endPauseOn && nearEnd();
+        break;
+    case PlayerController::PLAYING_STATE_PLAYING:
+        if (m_pausedAtEnd && nearEnd())
+        {
+            QTimer::singleShot(0, this, [this]() {
+                if (m_playlist->hasNext())
+                    m_playlist->next();
+                else
+                    m_player->setPosition(0.0);
+            });
+        }
+        m_pausedAtEnd = false;
+        break;
+    default:
+        m_pausedAtEnd = false;
+        break;
+    }
 }
 
 void RdUpNext::evaluate()
