@@ -398,6 +398,13 @@ static const int i_process_priority_list[] = { -2, -1, 0, 1, 2 };
 static const char *const psz_process_priority_text[] =
     { N_( "Lowest" ), N_( "Low" ), N_( "Normal" ), N_( "High" ), N_( "Highest" ) };
 
+/* redesign: Settings > Playback "When playback finishes" > "Pause on the last frame"
+ * (player/rd_up_next.cpp, RdUpNext::updateEndPause) */
+#define END_PAUSE_TEXT N_( "Pause on the last frame at the end of the queue" )
+#define END_PAUSE_LONGTEXT N_( "When the last item of the queue ends, pause on its last frame " \
+    "instead of stopping: the player stays open and you can go back in the file. Items with " \
+    "more to play after them move on as usual." )
+
 /* Cone extra (Decision 71, redesign/UP_NEXT_PLAN.md): RdUpNext */
 #define AUTOPLAY_NEXT_TEXT N_( "When an episode ends" )
 #define AUTOPLAY_NEXT_LONGTEXT N_( "What happens at the end of an episode of a show folder " \
@@ -642,6 +649,14 @@ vlc_module_begin ()
      * Seekbar", P4-35: off) */
     add_bool( "qt-seek-subtitle-timeline", false, SEEK_SUBTITLE_TIMELINE_TEXT,
               SEEK_SUBTITLE_TIMELINE_LONGTEXT )
+
+    /* redesign: the last item of the queue pauses on its last frame (Cone's default), or stops
+     * and the player goes back to the library (the vlc profile's default, like stock VLC) */
+#ifdef VLC_BRAND_PUBLIC
+    add_bool( "qt-end-pause", true, END_PAUSE_TEXT, END_PAUSE_LONGTEXT )
+#else
+    add_bool( "qt-end-pause", false, END_PAUSE_TEXT, END_PAUSE_LONGTEXT )
+#endif
 
     /* Cone extra (Decision 71): when an episode ends, play the next one (Cone's default), show
      * Up Next and wait for a click, or do nothing (the vlc profile's default, like stock VLC);

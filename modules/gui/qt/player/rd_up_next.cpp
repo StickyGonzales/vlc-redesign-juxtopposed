@@ -340,6 +340,17 @@ RdUpNext::RdUpNext(qt_intf_t* intf, MainCtx* ctx, RdEffects* effects, QObject* p
     connect(m_playlist, &PlaylistController::itemsMoved, this, &RdUpNext::onItemsMovedOrReset);
     connect(m_playlist, &PlaylistController::itemsReset, this, &RdUpNext::onItemsMovedOrReset);
 
+    // "When playback finishes" > "Pause on the last frame" (qt-end-pause): which item is the
+    // last one changes with the queue, its repeat and stop modes and the setting itself
+    connect(m_playlist, &PlaylistController::currentIndexChanged, this, &RdUpNext::updateEndPause);
+    connect(m_playlist, &PlaylistController::hasNextChanged, this, &RdUpNext::updateEndPause);
+    connect(m_playlist, &PlaylistController::countChanged, this, &RdUpNext::updateEndPause);
+    connect(m_playlist, &PlaylistController::randomChanged, this, &RdUpNext::updateEndPause);
+    connect(m_playlist, &PlaylistController::repeatModeChanged, this, &RdUpNext::updateEndPause);
+    connect(m_playlist, &PlaylistController::mediaStopActionChanged, this, &RdUpNext::updateEndPause);
+    connect(effects, &RdEffects::changed, this, &RdUpNext::updateEndPause);
+    updateEndPause();
+
     // a key, a click or the wheel: the user is there ("Still watching?" counts from here)
     qApp->installEventFilter(this);
 
@@ -977,6 +988,29 @@ bool RdUpNext::longEnough() const
     if (m_show.minDurationSec <= 0 || !lengthKnown())
         return true;
     return m_player->getLength().toSeconds() >= m_show.minDurationSec;
+}
+
+// "When playback finishes" > "Pause on the last frame" (qt-end-pause, on in Cone): the last item
+// of the queue pauses on its last frame instead of stopping, so the player stays open and the
+// seek bar can go back in it; stopping left the player for the home page. A queue with more to
+// play moves on as before (VLC's own play-and-pause, still read here for the command line,
+// pauses after every item). Not with Repeat, "Stop after each item" or "Quit at the end"
+void RdUpNext::updateEndPause()
+{
+    vlc_playlist_t* playlist = m_playlist->getPlaylist().m_playlist;
+    if (!playlist)
+        return;
+
+    const bool everyItem = var_InheritBool(m_intf, "play-and-pause");
+    const bool lastItem = var_InheritBool(m_intf, "qt-end-pause")
+            && m_playlist->getMediaStopAction() == PlaylistController::MEDIA_STOPPED_CONTINUE;
+
+    vlc_playlist_Lock(playlist);
+    const bool last = lastItem && vlc_playlist_Count(playlist) > 0
+            && vlc_playlist_GetPlaybackRepeat(playlist) == VLC_PLAYLIST_PLAYBACK_REPEAT_NONE
+            && !vlc_playlist_HasNext(playlist);
+    vlc_player_SetPlayAndPause(vlc_playlist_GetPlayer(playlist), everyItem || last);
+    vlc_playlist_Unlock(playlist);
 }
 
 void RdUpNext::evaluate()

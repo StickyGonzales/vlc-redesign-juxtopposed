@@ -84,7 +84,7 @@ const QSet<QString>& curatedOptions()
         // Playback
         "playlist-autostart", "rate", "playlist-cork", "preferred-resolution", "menu-language",
         "audio-track", "sub-track", "loop", "repeat", "random", "play-and-stop", "play-and-exit",
-        "play-and-pause", "input-fast-seek", "qt-seek-thumbnails", "dvd", "avi-index", "mkv-preload-local-dir",
+        "play-and-pause", "qt-end-pause", "input-fast-seek", "qt-seek-thumbnails", "dvd", "avi-index", "mkv-preload-local-dir",
         "input-timeshift-path", "input-timeshift-granularity",
         // Playback > Episodes (Cone extra, UP_NEXT_PLAN.md 5.1)
         "qt-autoplay-next", "qt-autoplay-countdown", "qt-autoplay-credits-lead",

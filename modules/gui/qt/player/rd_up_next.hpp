@@ -252,6 +252,7 @@ private:
     void onDetected(int generation, const rdepisode::Show& show);
     // decides everything from the current state: the item in the queue and the card
     void evaluate();
+    void updateEndPause();
     // the current file is an episode Up Next acts on: a show, and not shorter than the show's
     // shortest episode (a short clip is never autoplayed, so it is not asked about either)
     bool longEnough() const;
