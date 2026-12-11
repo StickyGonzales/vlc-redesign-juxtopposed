@@ -54,6 +54,18 @@ mkdir -p "$DIR"
 cp -a "$SRC" "$DIR/usr"
 U=$DIR/usr
 
+# the interface aliases (cvlc, rvlc, qvlc, nvlc, svlc): make-alias writes the build's absolute
+# bindir into them, so they would start the system's VLC (or nothing); start this package's
+# vlc instead, through the folder's launcher (portable mode, the VA-API and VDPAU driver paths),
+# wherever the folder or the AppImage is (issue #152)
+for a in cvlc rvlc svlc qvlc nvlc; do
+    [ -f "$U/bin/$a" ] || continue
+    IFACE=$(sed -n 's/.* -I "\([^"]*\)".*/\1/p' "$U/bin/$a")
+    [ -n "$IFACE" ] || continue
+    printf '#! /bin/sh\nexec "$(dirname "$(readlink -f "$0")")/../../%s" -I "%s" "$@"\n' "$NAME" "$IFACE" > "$U/bin/$a"
+    chmod +x "$U/bin/$a"
+done
+
 # headers, static and libtool files, pkg-config: not needed to run
 rm -rf "$U/include" "$U/lib/pkgconfig"
 find "$U" \( -name '*.la' -o -name '*.a' \) -delete

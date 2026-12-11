@@ -156,6 +156,13 @@ struct decoder_audio
     audio_output_t *aout;
     vlc_aout_stream *stream;
     bool drained;
+    /* Cone (#152): S/PDIF pass-through was refused because the rate was not
+     * 1; reload the decoder once the rate is back to 1 to pass it through
+     * again */
+    bool rate_decode;
+    /* Cone (#152): the stream passes through a codec that a decoder module
+     * can decode, so a rate change reloads the decoder to decode it */
+    bool rate_passthrough;
 };
 
 struct decoder_spu
@@ -474,6 +481,18 @@ static void Decoder_ChangeOutputRate( vlc_input_decoder_t *p_owner, float rate )
         case AUDIO_ES:
             if( p_owner->audio.stream != NULL )
                 vlc_aout_stream_ChangeRate( p_owner->audio.stream, rate );
+            /* Cone (#152): S/PDIF pass-through only plays at the nominal
+             * rate (the aout drops every block otherwise): reload the decoder
+             * and the aout to decode the audio while the rate is not 1, and
+             * again to pass it through once the rate is back to 1 */
+            if( rate != 1.f && p_owner->audio.stream != NULL
+             && p_owner->audio.rate_passthrough )
+                atomic_store( &p_owner->reload, RELOAD_DECODER_AOUT );
+            else if( rate == 1.f && p_owner->audio.rate_decode )
+            {
+                p_owner->audio.rate_decode = false;
+                atomic_store( &p_owner->reload, RELOAD_DECODER_AOUT );
+            }
             break;
         case SPU_ES:
             if( p_owner->spu.vout != NULL )
@@ -690,6 +709,33 @@ static int ModuleThread_UpdateAudioFormat( decoder_t *p_dec )
                 format.i_chan_mode &= ~AOUT_CHANMODE_DOLBYSTEREO;
         }
 
+        /* Cone (#152): refuse S/PDIF pass-through while the rate is not 1,
+         * so that a decoder module (avcodec) is loaded instead of the S/PDIF
+         * one; Decoder_ChangeOutputRate() reloads it at the nominal rate.
+         * Only for the codecs a decoder module can decode, and not when the
+         * S/PDIF module was asked for by name */
+        const bool rate_passthrough = !AOUT_FMT_LINEAR( &format )
+            && !p_dec->obj.force
+            && ( format.i_format == VLC_CODEC_A52
+              || format.i_format == VLC_CODEC_EAC3
+              || format.i_format == VLC_CODEC_DTS
+              || format.i_format == VLC_CODEC_MLP
+              || format.i_format == VLC_CODEC_TRUEHD );
+        if( rate_passthrough )
+        {
+            vlc_fifo_Lock(p_owner->p_fifo);
+            const float rate = p_owner->output_rate;
+            if( rate != 1.f )
+                p_owner->audio.rate_decode = true;
+            vlc_fifo_Unlock(p_owner->p_fifo);
+            if( rate != 1.f )
+            {
+                msg_Dbg( p_dec, "no audio pass-through at rate %f, decoding",
+                         rate );
+                return -1;
+            }
+        }
+
         audio_output_t *p_aout;
         vlc_aout_stream *p_astream;
 
@@ -717,6 +763,7 @@ static int ModuleThread_UpdateAudioFormat( decoder_t *p_dec )
         p_owner->audio.aout = p_aout;
         p_owner->audio.stream = p_astream;
         p_owner->audio.drained = false;
+        p_owner->audio.rate_passthrough = rate_passthrough;
 
         DecoderUpdateFormatLocked( p_owner );
         aout_FormatPrepare( &p_owner->fmt.audio );
@@ -2280,6 +2327,8 @@ CreateDecoder( vlc_object_t *p_parent, const struct vlc_input_decoder_cfg *cfg )
             p_owner->audio.aout = NULL;
             p_owner->audio.stream = NULL;
             p_owner->audio.drained = false;
+            p_owner->audio.rate_decode = false;
+            p_owner->audio.rate_passthrough = false;
             p_dec->cbs = &dec_audio_cbs;
             break;
         case SPU_ES:
